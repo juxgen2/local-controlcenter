@@ -1,0 +1,32 @@
+[project]
+name = "studio-control"
+version = "0.1.0"
+description = "Local service control center for macOS (native Python, no Docker)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "jinja2>=3.1",
+    "psutil>=6.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+studio-control = "studio_control.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["studio_control"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

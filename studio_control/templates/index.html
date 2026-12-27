@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio Control</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">◆</span> Studio Control</div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="services">Services</button>
+    <button data-tab="ports">Ports</button>
+    <button data-tab="docker">Docker</button>
+  </nav>
+  <div class="top-actions">
+    <span id="docker-badge" class="badge">Docker …</span>
+    <button id="btn-scan" class="btn ghost">↻ Scan</button>
+  </div>
+</header>
+
+<main>
+  <section id="tab-overview" class="view active">
+    <div id="stat-cards" class="cards"></div>
+    <h2>Services actifs</h2>
+    <div id="overview-services"></div>
+    <h2>Services système <label class="toggle"><input type="checkbox" id="show-system"> Afficher</label></h2>
+    <div id="system-services"></div>
+  </section>
+
+  <section id="tab-services" class="view">
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Rechercher un service…">
+      <select id="filter-tech"><option value="">Toutes technologies</option></select>
+      <select id="filter-status">
+        <option value="">Tous statuts</option>
+        <option value="running">Running</option>
+        <option value="stopped">Stopped</option>
+        <option value="starting">Starting</option>
+        <option value="error">Error</option>
+      </select>
+      <label class="toggle"><input type="checkbox" id="filter-favorites"> Favoris</label>
+      <span class="spacer"></span>
+      <button id="btn-add" class="btn primary">+ Ajouter</button>
+    </div>
+    <div id="services-table"></div>
+  </section>
+
+  <section id="tab-ports" class="view">
+    <div class="toolbar"><input id="port-search" type="search" placeholder="Rechercher un port, un processus…"></div>
+    <div id="ports-table"></div>
+  </section>
+
+  <section id="tab-docker" class="view">
+    <div id="docker-view"></div>
+  </section>
+</main>
+
+<div id="drawer" class="drawer hidden" aria-hidden="true"></div>
+<div id="modal" class="modal-backdrop hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
