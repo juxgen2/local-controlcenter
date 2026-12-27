@@ -67,10 +67,11 @@ class Registry:
     def _dump(self, row: dict[str, Any]) -> dict[str, Any]:
         out = dict(row)
         for f in _JSON_FIELDS:
-            out[f] = json.dumps(out.get(f) or [])
-        out["favorite"] = 1 if out.get("favorite") else 0
-        out["discovered"] = 1 if out.get("discovered") else 0
-        out["start_command_validated"] = 1 if out.get("start_command_validated") else 0
+            if f in out:
+                out[f] = json.dumps(out.get(f) or [])
+        for flag in ("favorite", "discovered", "start_command_validated"):
+            if flag in out:
+                out[flag] = 1 if out.get(flag) else 0
         return out
 
     # -- lecture ---------------------------------------------------------

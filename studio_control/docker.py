@@ -135,6 +135,16 @@ def compose_action(project: str, action: str, working_dir: str = "", config_file
     return {"ok": False, "error": f"Action inconnue : {action}"}
 
 
+def compose_logs(project: str, tail: int = 200) -> dict:
+    try:
+        r = _run(["compose", "-p", project, "logs", "--tail", str(tail), "--no-log-prefix"], timeout=15)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "error": str(exc), "logs": ""}
+    if r.returncode != 0:
+        return {"ok": False, "error": (r.stderr or "").strip()[:300], "logs": ""}
+    return {"ok": True, "logs": redact(r.stdout)}
+
+
 def container_logs(name: str, tail: int = 200) -> dict:
     try:
         r = _run(["logs", "--tail", str(tail), "--timestamps", name], timeout=15)

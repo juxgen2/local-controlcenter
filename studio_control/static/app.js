@@ -106,7 +106,12 @@ function renderDocker() {
     return;
   }
   const projHtml = (d.projects || []).map((p) => `<div class="project"><h3>📦 ${esc(p.name)}</h3>
-    <div class="muted mono">${esc(p.working_dir || "")}${p.config_files?.length ? " · " + esc(p.config_files.join(", ")) : ""}</div></div>`).join("");
+    <div class="muted mono">${esc(p.working_dir || "")}${p.config_files?.length ? " · " + esc(p.config_files.join(", ")) : ""}</div>
+    <div class="actions" style="margin-top:8px">
+      <button class="btn sm" data-compose-act="up" data-project="${esc(p.name)}">Up</button>
+      <button class="btn sm danger" data-compose-act="down" data-project="${esc(p.name)}">Down</button>
+      <button class="btn sm" data-compose-act="restart" data-project="${esc(p.name)}">Restart</button>
+    </div></div>`).join("");
   const rows = (d.containers || []).map((c) => `<tr>
     <td>${esc(c.name)}${c.project ? `<div class="muted">${esc(c.project)}</div>` : ""}</td>
     <td class="mono">${esc(c.image)}</td><td>${esc(c.ports.join(", ") || "—")}</td>
@@ -143,9 +148,58 @@ function openDetail(id) {
       ${v.url || live.url ? `<button class="btn" data-act="open" data-id="${v.id}">Open</button>` : ""}
       <button class="btn" data-act="edit" data-id="${v.id}">✏️ Modifier</button>
       <button class="btn" data-act="logs" data-id="${v.id}">📄 Logs</button>
+      <button class="btn danger" data-act="delete" data-id="${v.id}">🗑 Retirer</button>
     </div>
     <div id="detail-logs" style="margin-top:14px"></div>`;
   drawer.classList.remove("hidden");
+}
+function openLogs(id) {
+  const el = $("#detail-logs");
+  if (!el) return;
+  el.innerHTML = '<div class="muted">Chargement des logs…</div>';
+  api(`/api/services/${id}/logs`).then((r) => {
+    el.innerHTML = (r.note ? `<div class="muted">${esc(r.note)}</div>` : "")
+      + (r.logs ? `<pre class="logs">${esc(r.logs)}</pre>` : (r.error ? `<div class="empty">${esc(r.error)}</div>` : "<div class="empty">Aucun log.</div>"));
+  }).catch((e) => { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+}
+function openEditModal(v) {
+  const m = $("#modal");
+  m.innerHTML = `<div class="modal" role="dialog">
+    <h3>${v ? "Modifier" : "Ajouter"} un service</h3>
+    <label>Nom *</label><input id="f-name" value="${esc(v?.name || "")}">
+    <label>Description</label><input id="f-description" value="${esc(v?.description || "")}">
+    <label>Type</label><select id="f-type">
+      ${["native", "docker", "compose"].map((t) => `<option ${v?.type === t ? "selected" : ""}>${t}</option>`).join("")}
+    </select>
+    <label>Répertoire de lancement</label><input id="f-cwd" class="mono" value="${esc(v?.cwd || "")}">
+    <label>Commande de démarrage</label><input id="f-start" class="mono" value="${esc(v?.start_command || "")}">
+    <label><input type="checkbox" id="f-validated" ${v?.start_command_validated ? "checked" : ""}> Commande validée (autorise Start)</label>
+    <label>Virtualenv (optionnel)</label><input id="f-venv" class="mono" value="${esc(v?.virtualenv || "")}">
+    <label>Ports attendus (séparés par des virgules)</label><input id="f-ports" class="mono" value="${esc((v?.ports || []).join(", "))}">
+    <label>URL</label><input id="f-url" value="${esc(v?.url || "")}">
+    <label>Catégorie</label><input id="f-category" value="${esc(v?.category || "")}">
+    <label>Tags (séparés par des virgules)</label><input id="f-tags" value="${esc((v?.tags || []).join(", "))}">
+    <label><input type="checkbox" id="f-favorite" ${v?.favorite ? "checked" : ""}> Favori</label>
+    <div class="row">
+      <button class="btn ghost" id="m-cancel">Annuler</button>
+      <button class="btn primary" id="m-save">${v ? "Enregistrer" : "Ajouter"}</button>
+    </div></div>`;
+  m.classList.remove("hidden");
+  const payload = () => ({
+    name: $("#f-name").value.trim(), description: $("#f-description").value, type: $("#f-type").value,
+    cwd: $("#f-cwd").value, start_command: $("#f-start").value, start_command_validated: $("#f-validated").checked,
+    virtualenv: $("#f-venv").value, ports: $("#f-ports").value, url: $("#f-url").value,
+    category: $("#f-category").value, tags: $("#f-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+    favorite: $("#f-favorite").checked,
+  });
+  $("#m-cancel").onclick = () => m.classList.add("hidden");
+  $("#m-save").onclick = async () => {
+    try {
+      if (v) await api(`/api/services/${v.id}`, { method: "PATCH", body: JSON.stringify(payload()) });
+      else await api("/api/services", { method: "POST", body: JSON.stringify(payload()) });
+      m.classList.add("hidden"); toast("Service enregistré"); refresh();
+    } catch (e) { toast(e.message); }
+  };
 }
 document.addEventListener("click", (e) => {
   const tab = e.target.closest("[data-tab]");
@@ -154,15 +208,49 @@ document.addEventListener("click", (e) => {
   if (sortTh) { const k = sortTh.dataset.sort; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; renderServices(); return; }
   const copy = e.target.closest("[data-copy]");
   if (copy) { navigator.clipboard.writeText(copy.dataset.copy); toast("Copié"); return; }
+  const cAct = e.target.closest("[data-compose-act]");
+  if (cAct) {
+    const action = cAct.dataset.composeAct, project = cAct.dataset.project;
+    if (action === "down" && !confirm(`Arrêter le projet Compose ${project} ?`)) return;
+    api(`/api/docker/projects/${encodeURIComponent(project)}/${action}`, { method: "POST", body: "{}" })
+      .then(() => { toast(`${action} ${project}`); refresh(); }).catch((err) => toast(err.message));
+    return;
+  }
   const dAct = e.target.closest("[data-docker-act]");
-  if (dAct) { toast("Contrôle Docker disponible au Lot 2"); return; }
+  if (dAct) {
+    const name = dAct.dataset.name, action = dAct.dataset.dockerAct;
+    if (action === "logs") {
+      api(`/api/docker/containers/${encodeURIComponent(name)}/logs`).then((r) => {
+        $("#modal").innerHTML = `<div class="modal"><h3>Logs — ${esc(name)}</h3><pre class="logs">${esc(r.logs || r.error || "Aucun log.")}</pre><div class="row"><button class="btn" onclick="document.getElementById('modal').classList.add('hidden')">Fermer</button></div></div>`;
+        $("#modal").classList.remove("hidden");
+      }).catch((err) => toast(err.message));
+      return;
+    }
+    if (action === "stop" && !confirm(`Arrêter le conteneur ${name} ?`)) return;
+    api(`/api/docker/containers/${encodeURIComponent(name)}/${action}`, { method: "POST", body: "{}" })
+      .then(() => { toast(`${action} ${name}`); refresh(); }).catch((err) => toast(err.message));
+    return;
+  }
   const act = e.target.closest("[data-act]");
   if (act) {
     const v = STATE.services.find((s) => s.id === Number(act.dataset.id));
     if (act.dataset.act === "open") { const url = v?.url || v?.live?.url; if (url) window.open(url, "_blank", "noopener"); return; }
     if (act.dataset.act === "detail") { openDetail(act.dataset.id); return; }
-    if (act.dataset.act === "logs") { $("#detail-logs").innerHTML = '<div class="empty">Logs disponibles au Lot 2.</div>'; return; }
-    toast("Contrôle disponible au Lot 2"); return;
+    if (act.dataset.act === "edit") { openEditModal(v); return; }
+    if (act.dataset.act === "logs") { openLogs(act.dataset.id); return; }
+    if (act.dataset.act === "delete") {
+      if (!confirm(`Retirer « ${v.name} » du registre ? Le processus ne sera pas arrêté.`)) return;
+      api(`/api/services/${v.id}`, { method: "DELETE" }).then(() => { $("#drawer").classList.add("hidden"); toast("Service retiré"); refresh(); }).catch((err) => toast(err.message));
+      return;
+    }
+    if (["start", "stop", "restart"].includes(act.dataset.act)) {
+      const confirmNeeded = act.dataset.act === "stop" && v && !v.start_command_validated;
+      if (confirmNeeded && !confirm(`Arrêter « ${v.name} » ? Le processus a été détecté automatiquement et sa commande n'est pas validée.`)) return;
+      api(`/api/services/${v.id}/${act.dataset.act}`, { method: "POST", body: JSON.stringify({ confirm: confirmNeeded }) })
+        .then((r) => { toast(`${act.dataset.act} : ${r.ok ? "OK" : "erreur"}`); refresh(); })
+        .catch((err) => toast(err.message));
+      return;
+    }
   }
   const row = e.target.closest("[data-row]");
   if (row && !e.target.closest("button")) openDetail(row.dataset.row);
@@ -173,6 +261,6 @@ $("#filter-status").addEventListener("change", renderServices);
 $("#filter-favorites").addEventListener("change", renderServices);
 $("#show-system").addEventListener("change", renderOverview);
 $("#btn-scan").addEventListener("click", async () => { try { STATE = await api("/api/scan", { method: "POST" }); render(); toast("Scan terminé"); } catch (err) { toast(err.message); } });
-$("#btn-add").addEventListener("click", () => toast("Ajout manuel disponible au Lot 2"));
+$("#btn-add").addEventListener("click", () => openEditModal(null));
 refresh();
 setInterval(refresh, 5000);
