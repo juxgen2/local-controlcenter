@@ -61,7 +61,7 @@ function servicesTable(list) {
     list.map((v) => {
       const live = v.live || {};
       return `<tr class="clickable" data-row="${v.id}">
-        <td>${v.favorite ? "★ " : ""}${techIcon(live.technology || "")} ${esc(v.name)}<div class="muted mono">${esc(v.cwd || "")}</div></td>
+        <td><button class="copy-btn" data-fav="${v.id}" title="Favori">${v.favorite ? "★" : "☆"}</button> ${techIcon(live.technology || "")} ${esc(v.name)}<div class="muted mono">${esc(v.cwd || "")}</div></td>
         <td>${esc(live.technology || v.type)}</td>
         <td>${esc((v.observed_ports || v.ports || []).join(", ") || "—")}</td>
         <td>${statusBadge(v.status)}</td>
@@ -206,6 +206,13 @@ document.addEventListener("click", (e) => {
   if (tab) { currentTab = tab.dataset.tab; document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b === tab)); document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "tab-" + currentTab)); return; }
   const sortTh = e.target.closest("th[data-sort]");
   if (sortTh) { const k = sortTh.dataset.sort; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; renderServices(); return; }
+  const fav = e.target.closest("[data-fav]");
+  if (fav) {
+    const v = STATE.services.find((s) => s.id === Number(fav.dataset.fav));
+    api(`/api/services/${fav.dataset.fav}`, { method: "PATCH", body: JSON.stringify({ favorite: !(v?.favorite) }) })
+      .then(() => refresh()).catch((err) => toast(err.message));
+    return;
+  }
   const copy = e.target.closest("[data-copy]");
   if (copy) { navigator.clipboard.writeText(copy.dataset.copy); toast("Copié"); return; }
   const cAct = e.target.closest("[data-compose-act]");
