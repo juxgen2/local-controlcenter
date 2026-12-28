@@ -4,8 +4,39 @@ let currentTab = "overview";
 let sortKey = "name", sortDir = 1;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmtBytes = (b) => b == null ? "—" : b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " Mo" : (b / 1048576).toFixed(1) + " Go";
+const fmtBytes = (b) => {
+  if (b == null) return "—";
+  let value = Number(b);
+  if (!Number.isFinite(value) || value < 0) return "—";
+  const units = ["B", "Ko", "Mo", "Go", "To"];
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(unit > 1 ? 1 : 0)} ${units[unit]}`;
+};
 const fmtUptime = (s) => s == null ? "—" : s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + (s % 60) + "s" : s < 86400 ? Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m" : Math.floor(s / 86400) + "j " + Math.floor((s % 86400) / 3600) + "h";
+function servicePorts(v) {
+  const observed = v.observed_ports || [];
+  const expected = v.ports || [];
+  const live = v.live?.ports || [];
+  return observed.length ? observed : expected.length ? expected : live;
+}
+function memoryPercent(rss) {
+  const total = Number(STATE?.stats?.memory_total);
+  const value = Number(rss);
+  if (rss == null || !Number.isFinite(value) || value < 0 || !Number.isFinite(total) || total <= 0) return null;
+  return value / total * 100;
+}
+function ramCell(live) {
+  const percent = memoryPercent(live.rss);
+  const width = percent == null ? 0 : Math.min(100, percent);
+  const label = percent == null ? "—" : `${percent.toFixed(1)} %`;
+  const bytes = fmtBytes(live.rss);
+  return `<div class="ram-readout"><span class="ram-percent">${label}</span><span class="muted">${bytes}</span></div>
+    <div class="ram-gauge" role="img" aria-label="${esc(label)} de RAM utilisée" title="${esc(bytes)} · ${esc(label)}"><span style="width:${width.toFixed(2)}%"></span></div>`;
+}
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toast._h); toast._h = setTimeout(() => t.classList.add("hidden"), 3500); }
 function techIcon(tech) { return { Python: "🐍", "Node.js": "🟢", Java: "☕", Docker: "🐳", Ruby: "💎", Go: "🔵", PHP: "🐘", PostgreSQL: "🐘", MySQL: "🐬", Redis: "🔴", Nginx: "🌐" }[tech] || "⚙️"; }
 async function api(path, opts = {}) { const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts }); const data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || r.statusText); return data; }
@@ -38,34 +69,58 @@ function renderOverview() {
   const sys = $("#system-services");
   sys.innerHTML = $("#show-system").checked
     ? `<table><thead><tr><th>Processus</th><th>PID</th><th>Ports</th><th>CPU</th><th>RAM</th></tr></thead><tbody>${
-        STATE.system_services.map((s) => `<tr><td>${techIcon(s.technology)} ${esc(s.name)}</td><td>${s.pid}</td><td>${esc(s.ports.join(", "))}</td><td>${s.cpu} %</td><td>${fmtBytes(s.rss)}</td></tr>`).join("")
+        STATE.system_services.map((s) => `<tr><td>${techIcon(s.technology)} ${esc(s.name)}</td><td>${s.pid}</td><td>${esc(s.ports.join(", "))}</td><td>${s.cpu} %</td><td>${ramCell(s)}</td></tr>`).join("")
       }</tbody></table>`
     : '<div class="empty">Services système masqués. Cochez « Afficher » pour les voir.</div>';
 }
 function actionButtons(v) {
   const running = v.status === "running";
+  const button = (act, icon, label, { danger = false, ghost = false, disabled = false } = {}) => `<button class="btn sm icon${danger ? " danger" : ""}${ghost ? " ghost" : ""}" data-act="${act}" data-id="${v.id}" title="${label} — ${esc(v.name)}" aria-label="${label} — ${esc(v.name)}" ${disabled ? "disabled" : ""}><span aria-hidden="true">${icon}</span></button>`;
   return `<div class="actions">
-    ${v.url || v.live?.url ? `<button class="btn sm" data-act="open" data-id="${v.id}">Open</button>` : ""}
-    <button class="btn sm" data-act="start" data-id="${v.id}" ${running ? "disabled" : ""}>Start</button>
-    <button class="btn sm danger" data-act="stop" data-id="${v.id}" ${running ? "" : "disabled"}>Stop</button>
-    <button class="btn sm" data-act="restart" data-id="${v.id}">Restart</button>
-    <button class="btn sm ghost" data-act="detail" data-id="${v.id}">Détail</button>
+    ${v.url || v.live?.url ? button("open", "↗", "Ouvrir") : ""}
+    ${button("start", "▶", "Démarrer", { disabled: running })}
+    ${button("stop", "■", "Arrêter", { danger: true, disabled: !running })}
+    ${button("restart", "↻", "Redémarrer")}
+    ${button("detail", "⋯", "Détail", { ghost: true })}
   </div>`;
+}
+function sortableHeader(key, label) {
+  const active = sortKey === key;
+  const arrow = active ? (sortDir === 1 ? "▲" : "▼") : "↕";
+  const ariaSort = active ? (sortDir === 1 ? "ascending" : "descending") : "none";
+  return `<th data-sort="${key}" class="sortable${active ? " sorted" : ""}" aria-sort="${ariaSort}" tabindex="0" title="Trier par ${label}">${label}<span class="sort-arrow" aria-hidden="true">${arrow}</span></th>`;
+}
+function sortServiceList(list) {
+  const keyFn = {
+    name: (v) => v.name.toLowerCase(), type: (v) => v.type,
+    ports: (v) => ([...servicePorts(v)].sort((a, b) => a - b)[0] ?? null),
+    status: (v) => v.status, cpu: (v) => v.live?.cpu ?? null,
+    rss: (v) => v.live?.rss ?? null, uptime: (v) => v.live?.uptime ?? null,
+  };
+  const k = keyFn[sortKey] || keyFn.name;
+  return [...list].sort((a, b) => {
+    const va = k(a), vb = k(b);
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return (va < vb ? -1 : va > vb ? 1 : 0) * sortDir;
+  });
 }
 function servicesTable(list) {
   if (!list.length) return '<div class="empty">Aucun service.</div>';
+  list = sortServiceList(list);
   return `<table><thead><tr>
-    <th data-sort="name">Service</th><th data-sort="type">Type</th><th data-sort="ports">Ports</th>
-    <th data-sort="status">Statut</th><th data-sort="cpu">CPU</th><th data-sort="rss">RAM</th>
-    <th data-sort="uptime">Uptime</th><th>Actions</th></tr></thead><tbody>${
+    ${sortableHeader("name", "Service")}${sortableHeader("type", "Type")}${sortableHeader("ports", "Port")}
+    ${sortableHeader("status", "Statut")}${sortableHeader("cpu", "CPU")}${sortableHeader("rss", "RAM")}
+    ${sortableHeader("uptime", "Uptime")}<th>Actions</th></tr></thead><tbody>${
     list.map((v) => {
       const live = v.live || {};
       return `<tr class="clickable" data-row="${v.id}">
         <td><button class="copy-btn" data-fav="${v.id}" title="Favori">${v.favorite ? "★" : "☆"}</button> ${techIcon(live.technology || "")} ${esc(v.name)}<div class="muted mono">${esc(v.cwd || "")}</div></td>
         <td>${esc(live.technology || v.type)}</td>
-        <td>${esc((v.observed_ports || v.ports || []).join(", ") || "—")}</td>
+        <td>${esc(servicePorts(v).join(", ") || "—")}</td>
         <td>${statusBadge(v.status)}</td>
-        <td>${live.cpu ?? "—"} %</td><td>${fmtBytes(live.rss)}</td><td>${fmtUptime(live.uptime)}</td>
+        <td>${live.cpu ?? "—"} %</td><td>${ramCell(live)}</td><td>${fmtUptime(live.uptime)}</td>
         <td>${actionButtons(v)}</td></tr>`;
     }).join("")}</tbody></table>`;
 }
@@ -82,9 +137,6 @@ function renderServices() {
     if (favOnly && !v.favorite) return false;
     return true;
   });
-  const keyFn = { name: (v) => v.name.toLowerCase(), type: (v) => v.type, ports: (v) => (v.observed_ports || v.ports || [])[0] ?? 0,
-    status: (v) => v.status, cpu: (v) => v.live?.cpu ?? 0, rss: (v) => v.live?.rss ?? 0, uptime: (v) => v.live?.uptime ?? 0 };
-  list.sort((a, b) => { const k = keyFn[sortKey]; const va = k(a), vb = k(b); return (va < vb ? -1 : va > vb ? 1 : 0) * sortDir; });
   $("#services-table").innerHTML = servicesTable(list);
   const techs = [...new Set(STATE.services.map((v) => v.live?.technology || v.type).filter(Boolean))].sort();
   const sel = $("#filter-tech");
@@ -126,6 +178,27 @@ function renderDocker() {
     <table><thead><tr><th>Conteneur</th><th>Image</th><th>Ports</th><th>Statut</th><th>Détail</th><th>Actions</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6" class="muted">Aucun conteneur.</td></tr>'}</tbody></table>`;
 }
+function renderLlmStatus(data) {
+  $("#llm-address").value = data.address;
+  const status = $("#llm-status");
+  status.className = `api-status ${data.available ? "available" : "unavailable"}`;
+  status.title = data.available ? "API LLM disponible" : data.error || "API LLM indisponible";
+  status.querySelector(".api-status-label").textContent = data.available ? "API disponible" : "API indisponible";
+  const extraModels = data.models?.length > 1 ? ` (+${data.models.length - 1} autre${data.models.length > 2 ? "s" : ""})` : "";
+  $("#llm-model").textContent = (data.model || (data.available ? "Aucun modèle chargé" : "—")) + extraModels;
+  $("#llm-error").textContent = data.error || "";
+}
+async function refreshLlmStatus() {
+  try {
+    renderLlmStatus(await api("/api/llm/status"));
+  } catch (e) {
+    const status = $("#llm-status");
+    status.className = "api-status unavailable";
+    status.title = e.message;
+    status.querySelector(".api-status-label").textContent = "API indisponible";
+    $("#llm-error").textContent = e.message;
+  }
+}
 function openDetail(id) {
   const v = STATE.services.find((s) => s.id === Number(id));
   if (!v) return;
@@ -159,7 +232,7 @@ function openLogs(id) {
   el.innerHTML = '<div class="muted">Chargement des logs…</div>';
   api(`/api/services/${id}/logs`).then((r) => {
     el.innerHTML = (r.note ? `<div class="muted">${esc(r.note)}</div>` : "")
-      + (r.logs ? `<pre class="logs">${esc(r.logs)}</pre>` : (r.error ? `<div class="empty">${esc(r.error)}</div>` : "<div class="empty">Aucun log.</div>"));
+      + (r.logs ? `<pre class="logs">${esc(r.logs)}</pre>` : (r.error ? `<div class="empty">${esc(r.error)}</div>` : '<div class="empty">Aucun log.</div>'));
   }).catch((e) => { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
 }
 function openEditModal(v) {
@@ -203,9 +276,9 @@ function openEditModal(v) {
 }
 document.addEventListener("click", (e) => {
   const tab = e.target.closest("[data-tab]");
-  if (tab) { currentTab = tab.dataset.tab; document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b === tab)); document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "tab-" + currentTab)); return; }
+  if (tab) { currentTab = tab.dataset.tab; document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b === tab)); document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "tab-" + currentTab)); if (currentTab === "ai") refreshLlmStatus(); return; }
   const sortTh = e.target.closest("th[data-sort]");
-  if (sortTh) { const k = sortTh.dataset.sort; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; renderServices(); return; }
+  if (sortTh) { const k = sortTh.dataset.sort; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; render(); return; }
   const fav = e.target.closest("[data-fav]");
   if (fav) {
     const v = STATE.services.find((s) => s.id === Number(fav.dataset.fav));
@@ -262,11 +335,30 @@ document.addEventListener("click", (e) => {
   const row = e.target.closest("[data-row]");
   if (row && !e.target.closest("button")) openDetail(row.dataset.row);
 });
+document.addEventListener("keydown", (e) => {
+  const header = e.target.closest?.("th[data-sort]");
+  if (header && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    header.click();
+  }
+});
 ["search", "port-search"].forEach((id) => $("#" + id)?.addEventListener("input", () => { if (id === "search") renderServices(); else renderPorts(); }));
 $("#filter-tech").addEventListener("change", renderServices);
 $("#filter-status").addEventListener("change", renderServices);
 $("#filter-favorites").addEventListener("change", renderServices);
 $("#show-system").addEventListener("change", renderOverview);
+$("#llm-settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const save = $("#llm-save");
+  save.disabled = true;
+  try {
+    const data = await api("/api/llm/settings", { method: "PATCH", body: JSON.stringify({ address: $("#llm-address").value }) });
+    renderLlmStatus(data);
+    toast(data.available ? "Adresse enregistrée · API disponible" : "Adresse enregistrée · API indisponible");
+  } catch (err) { toast(err.message); }
+  finally { save.disabled = false; }
+});
+$("#llm-refresh").addEventListener("click", refreshLlmStatus);
 $("#btn-scan").addEventListener("click", async () => { try { STATE = await api("/api/scan", { method: "POST" }); render(); toast("Scan terminé"); } catch (err) { toast(err.message); } });
 $("#btn-add").addEventListener("click", () => openEditModal(null));
 refresh();

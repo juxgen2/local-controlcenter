@@ -48,6 +48,12 @@ class Registry:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute(SCHEMA)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
         self.conn.commit()
 
     # -- helpers ---------------------------------------------------------
@@ -86,6 +92,19 @@ class Registry:
     def get_by_key(self, key: str) -> dict[str, Any] | None:
         row = self.conn.execute("SELECT * FROM services WHERE key = ?", (key,)).fetchone()
         return self._row_to_dict(row) if row else None
+
+    # -- paramètres de l'application -------------------------------------
+    def get_setting(self, key: str, default: str | None = None) -> str | None:
+        row = self.conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        self.conn.commit()
 
     # -- écriture --------------------------------------------------------
     def insert(self, row: dict[str, Any]) -> dict[str, Any]:

@@ -35,9 +35,11 @@ uv run python -m studio_control
 - **Contrôle natif** : SIGTERM puis SIGKILL, vérification d'identité du PID,
   protection de Studio Control lui-même, détection des conflits de ports,
   logs capturés dans `data/logs/`, plafonnés en taille.
-- **Interface** : dark mode, 4 sections (Overview, Services, Ports, Docker),
-  rafraîchissement toutes les 5 s, recherche, filtres, tri, panneau détail
-  avec copie en un clic.
+- **IA locale** : configuration persistante de l’API LM Studio, modèle chargé
+  et indicateur de disponibilité.
+- **Interface** : dark mode, 5 sections (Overview, Services, Ports, Docker,
+  IA locale), rafraîchissement toutes les 5 s, recherche, filtres, tri, panneau
+  détail avec copie en un clic.
 
 ## Configuration
 
@@ -47,6 +49,7 @@ uv run python -m studio_control
 | `STUDIO_CONTROL_HOST` | `127.0.0.1` | Interface d'écoute (localhost uniquement) |
 | `STUDIO_CONTROL_DATA_DIR` | `data` | Base SQLite, logs et PID |
 | `STUDIO_CONTROL_SCAN_INTERVAL` | `5` | Intervalle de scan (secondes) |
+| `STUDIO_CONTROL_LLM_ADDRESS` | `127.0.0.1:1234` | Adresse par défaut de l’API LM Studio |
 
 ## Démarrage à l'ouverture de session (optionnel)
 

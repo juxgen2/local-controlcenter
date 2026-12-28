@@ -39,3 +39,11 @@ def test_update_sets_fields(reg):
     row = reg.insert({"key": "manual:3", "name": "Y", "start_command": "a", "start_command_validated": True})
     reg.update(row["id"], {"start_command": "b"})
     assert reg.get(row["id"])["start_command"] == "b"
+
+
+def test_app_settings_are_persistent(reg):
+    assert reg.get_setting("llm_address", "127.0.0.1:1234") == "127.0.0.1:1234"
+    reg.set_setting("llm_address", "localhost:1235")
+    assert reg.get_setting("llm_address") == "localhost:1235"
+    reg.set_setting("llm_address", "127.0.0.1:1236")
+    assert reg.get_setting("llm_address") == "127.0.0.1:1236"

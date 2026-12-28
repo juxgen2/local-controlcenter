@@ -14,6 +14,7 @@
     <button data-tab="services">Services</button>
     <button data-tab="ports">Ports</button>
     <button data-tab="docker">Docker</button>
+    <button data-tab="ai">IA locale</button>
   </nav>
   <div class="top-actions">
     <span id="docker-badge" class="badge">Docker …</span>
@@ -55,6 +56,37 @@
 
   <section id="tab-docker" class="view">
     <div id="docker-view"></div>
+  </section>
+
+  <section id="tab-ai" class="view">
+    <div class="settings-card">
+      <div class="settings-heading">
+        <div>
+          <h2>IA locale · LM Studio</h2>
+          <p class="muted">Configurez le serveur local utilisé pour l’inférence.</p>
+        </div>
+        <span id="llm-status" class="api-status unknown" title="Vérification de l’API LLM">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="api-status-label">Vérification…</span>
+        </span>
+      </div>
+      <form id="llm-settings-form">
+        <label for="llm-address">Adresse IP / port de l’API</label>
+        <div class="settings-row">
+          <input id="llm-address" class="mono" type="text" value="127.0.0.1:1234" placeholder="127.0.0.1:1234" autocomplete="off" spellcheck="false">
+          <button id="llm-save" class="btn primary" type="submit">Enregistrer</button>
+        </div>
+        <p class="field-hint">Dans LM Studio, activez « Local Server ». L’adresse par défaut est <span class="mono">127.0.0.1:1234</span>.</p>
+      </form>
+      <div class="model-panel">
+        <div class="model-heading">
+          <span class="model-label">Modèle actuellement chargé</span>
+          <button id="llm-refresh" class="btn ghost sm" type="button">↻ Actualiser</button>
+        </div>
+        <strong id="llm-model">—</strong>
+        <p id="llm-error" class="field-hint error-text"></p>
+      </div>
+    </div>
   </section>
 </main>
 

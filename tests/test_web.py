@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from studio_control import llm
 from studio_control.config import Settings
 from studio_control.web import create_app
 
@@ -50,3 +51,24 @@ def test_unvalidated_start_refused_via_api(client):
     r = client.post(f"/api/services/{svc['id']}/start", json={})
     assert r.status_code == 400
     assert "valid" in r.json()["error"].lower()
+
+
+def test_llm_settings_are_saved_and_status_uses_address(client, monkeypatch):
+    monkeypatch.setattr(llm, "status", lambda address: {
+        "address": address, "available": True, "model": "Test Model", "models": ["Test Model"], "error": None,
+    })
+    r = client.get("/api/llm/status")
+    assert r.status_code == 200
+    assert r.json()["address"] == "127.0.0.1:1234"
+
+    r = client.patch("/api/llm/settings", json={"address": "http://localhost:1235/"})
+    assert r.status_code == 200
+    assert r.json()["address"] == "localhost:1235"
+    assert client.get("/api/llm/status").json()["address"] == "localhost:1235"
+
+
+def test_llm_settings_reject_invalid_address(client, monkeypatch):
+    monkeypatch.setattr(llm, "status", lambda address: {"address": address, "available": False})
+    r = client.patch("/api/llm/settings", json={"address": "https://127.0.0.1:1234"})
+    assert r.status_code == 400
+    assert client.get("/api/llm/status").json()["address"] == "127.0.0.1:1234"

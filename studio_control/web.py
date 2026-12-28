@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import docker as docker_mod
+from . import llm as llm_mod
 from . import scanner
 from .config import Settings
 from .controller import ActionError, Controller
@@ -206,6 +207,21 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
     @app.get("/api/state")
     def state():
         return build_state(registry, live, controller)
+
+    # -- IA locale / LM Studio ------------------------------------------
+    @app.get("/api/llm/status")
+    def llm_status():
+        address = registry.get_setting("llm_address", settings.llm_address)
+        return llm_mod.status(address)
+
+    @app.patch("/api/llm/settings")
+    def update_llm_settings(body: dict):
+        try:
+            address = llm_mod.normalize_address(body.get("address"))
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        registry.set_setting("llm_address", address)
+        return llm_mod.status(address)
 
     @app.post("/api/scan")
     def scan():
