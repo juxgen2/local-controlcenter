@@ -92,7 +92,7 @@ def list_containers() -> dict:
             p["working_dir"] = c["compose_working_dir"]
         if not p["config_files"]:
             p["config_files"] = c["compose_config_files"]
-    return {"available": True, "error": None, "containers": containers,
+    return {"available": True, "error": None, "version": info.get("version"), "containers": containers,
             "projects": sorted(projects.values(), key=lambda p: p["name"])}
 
 

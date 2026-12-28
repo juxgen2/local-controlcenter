@@ -6,6 +6,7 @@ def test_detect_technology():
     assert detect_technology("/opt/homebrew/bin/node", ["node", "server.js"], "node") == "Node.js"
     assert detect_technology("/usr/lib/jvm/bin/java", ["java", "-jar", "app.jar"], "java") == "Java"
     assert detect_technology("/usr/local/bin/docker-proxy", [], "docker-proxy") == "Docker"
+    assert detect_technology("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [], "Google Chrome") != "Go"
 
 
 def test_is_system_process():

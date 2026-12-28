@@ -11,24 +11,38 @@
   <div class="brand"><span class="logo">◆</span> Studio Control</div>
   <nav class="tabs" role="tablist">
     <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="projects">Projects</button>
     <button data-tab="services">Services</button>
     <button data-tab="ports">Ports</button>
     <button data-tab="docker">Docker</button>
-    <button data-tab="ai">IA locale</button>
+    <button data-tab="ai">Local AI</button>
+    <button data-tab="activity">Activity</button>
+    <button data-tab="settings">Settings</button>
   </nav>
   <div class="top-actions">
+    <input id="global-search" type="search" placeholder="Recherche globale…">
     <span id="docker-badge" class="badge">Docker …</span>
-    <button id="btn-scan" class="btn ghost">↻ Scan</button>
+    <button id="btn-scan" class="btn ghost">Scan</button>
   </div>
 </header>
 
 <main>
   <section id="tab-overview" class="view active">
     <div id="stat-cards" class="cards"></div>
+    <h2>Projets actifs</h2>
+    <div id="overview-projects" class="project-grid"></div>
     <h2>Services actifs</h2>
     <div id="overview-services"></div>
     <h2>Services système <label class="toggle"><input type="checkbox" id="show-system"> Afficher</label></h2>
     <div id="system-services"></div>
+  </section>
+
+  <section id="tab-projects" class="view">
+    <div class="toolbar">
+      <input id="project-search" type="search" placeholder="Rechercher un projet…">
+      <label class="toggle"><input type="checkbox" id="filter-project-running"> Actifs</label>
+    </div>
+    <div id="projects-view" class="project-grid"></div>
   </section>
 
   <section id="tab-services" class="view">
@@ -43,8 +57,9 @@
         <option value="error">Error</option>
       </select>
       <label class="toggle"><input type="checkbox" id="filter-favorites"> Favoris</label>
+      <label class="toggle"><input type="checkbox" id="hide-desktop" checked> Masquer apps desktop</label>
       <span class="spacer"></span>
-      <button id="btn-add" class="btn primary">+ Ajouter</button>
+      <button id="btn-add" class="btn primary">Ajouter</button>
     </div>
     <div id="services-table"></div>
   </section>
@@ -63,7 +78,7 @@
       <div class="settings-heading">
         <div>
           <h2>IA locale · LM Studio</h2>
-          <p class="muted">Configurez le serveur local utilisé pour l’inférence.</p>
+          <p class="muted">Inventaire, test de connexion et modèle d’analyse.</p>
         </div>
         <span id="llm-status" class="api-status unknown" title="Vérification de l’API LLM">
           <span class="status-dot" aria-hidden="true"></span>
@@ -71,21 +86,47 @@
         </span>
       </div>
       <form id="llm-settings-form">
-        <label for="llm-address">Adresse IP / port de l’API</label>
+        <label for="llm-address">Adresse locale</label>
         <div class="settings-row">
-          <input id="llm-address" class="mono" type="text" value="127.0.0.1:1234" placeholder="127.0.0.1:1234" autocomplete="off" spellcheck="false">
-          <button id="llm-save" class="btn primary" type="submit">Enregistrer</button>
+          <input id="llm-address" class="mono" type="text" value="127.0.0.1:1234">
+          <button class="btn primary" type="submit">Enregistrer</button>
         </div>
-        <p class="field-hint">Dans LM Studio, activez « Local Server ». L’adresse par défaut est <span class="mono">127.0.0.1:1234</span>.</p>
+        <label for="llm-model-select">Modèle d’analyse</label>
+        <select id="llm-model-select"></select>
       </form>
       <div class="model-panel">
         <div class="model-heading">
           <span class="model-label">Modèle actuellement chargé</span>
-          <button id="llm-refresh" class="btn ghost sm" type="button">↻ Actualiser</button>
+          <button id="llm-refresh" class="btn ghost sm" type="button">Actualiser</button>
         </div>
         <strong id="llm-model">—</strong>
         <p id="llm-error" class="field-hint error-text"></p>
+        <div id="llm-inventory" class="muted"></div>
       </div>
+    </div>
+  </section>
+
+  <section id="tab-activity" class="view">
+    <div id="activity-view"></div>
+  </section>
+
+  <section id="tab-settings" class="view">
+    <div class="settings-card">
+      <h2>Découverte</h2>
+      <form id="root-form" class="settings-row">
+        <input id="root-path" class="mono" placeholder="/Users/…/git">
+        <button class="btn primary" type="submit">Ajouter un dossier</button>
+      </form>
+      <div id="roots-view"></div>
+      <h2>Jetons agents</h2>
+      <form id="token-form" class="settings-row">
+        <input id="token-name" placeholder="Hermes">
+        <select id="token-scope"><option value="read">read</option><option value="write">write</option></select>
+        <button class="btn" type="submit">Créer un jeton</button>
+      </form>
+      <p id="token-result" class="mono"></p>
+      <h2>Session admin</h2>
+      <p class="muted">Le secret local est dans data/admin.secret. Il n’est jamais envoyé aux agents.</p>
     </div>
   </section>
 </main>
@@ -93,7 +134,6 @@
 <div id="drawer" class="drawer hidden" aria-hidden="true"></div>
 <div id="modal" class="modal-backdrop hidden"></div>
 <div id="toast" class="toast hidden"></div>
-
 <script src="/static/app.js"></script>
 </body>
 </html>

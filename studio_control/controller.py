@@ -20,7 +20,8 @@ from . import docker as docker_mod
 from .config import Settings
 from .db import Registry
 from .redact import redact
-from .scanner import discovered_key, normalize_cmdline
+from .identity import fingerprint, looks_redacted, normalize_cmdline
+from .permissions import PermissionDenied, authorize
 
 
 class ActionError(Exception):
@@ -30,6 +31,13 @@ class ActionError(Exception):
 
 
 class Controller:
+    def _authorize(self, actor: dict | None, action: str, row: dict) -> None:
+        actor = actor or {"kind": "human", "name": "human", "scopes": ["admin"]}
+        try:
+            authorize(actor, action, row)
+        except PermissionDenied as exc:
+            raise ActionError(str(exc), exc.status) from exc
+
     def __init__(self, settings: Settings, registry: Registry, live):
         self.settings = settings
         self.registry = registry
@@ -108,10 +116,11 @@ class Controller:
         self.registry.update(row["id"], {"last_action": action, "last_action_at": time.time(), "last_error": ""})
 
     # -- dispatch --------------------------------------------------------
-    def start(self, service_id: int, confirm: bool = False) -> dict:
+    def start(self, service_id: int, confirm: bool = False, actor: dict | None = None) -> dict:
         row = self.registry.get(service_id)
         if not row:
             raise ActionError("Service introuvable", 404)
+        self._authorize(actor, "start", row)
         with self._lock_for(service_id):
             if row["type"] == "docker":
                 return self._docker_action(row, "start", confirm)
@@ -119,10 +128,11 @@ class Controller:
                 return self._compose_action(row, "up", confirm)
             return self._native_start(row)
 
-    def stop(self, service_id: int, confirm: bool = False) -> dict:
+    def stop(self, service_id: int, confirm: bool = False, actor: dict | None = None) -> dict:
         row = self.registry.get(service_id)
         if not row:
             raise ActionError("Service introuvable", 404)
+        self._authorize(actor, "stop", row)
         with self._lock_for(service_id):
             if row["type"] == "docker":
                 return self._docker_action(row, "stop", confirm)
@@ -130,10 +140,11 @@ class Controller:
                 return self._compose_action(row, "down", confirm)
             return self._native_stop(row, confirm)
 
-    def restart(self, service_id: int, confirm: bool = False) -> dict:
+    def restart(self, service_id: int, confirm: bool = False, actor: dict | None = None) -> dict:
         row = self.registry.get(service_id)
         if not row:
             raise ActionError("Service introuvable", 404)
+        self._authorize(actor, "restart", row)
         with self._lock_for(service_id):
             if row["type"] == "docker":
                 return self._docker_action(row, "restart", confirm)
@@ -225,7 +236,12 @@ class Controller:
         except OSError as exc:
             self._set_error(row, str(exc))
             raise ActionError(f"Démarrage impossible : {exc}", 500)
-        self.registry.update(row["id"], {"managed_pid": proc.pid, "last_error": ""})
+        create_time = None
+        try:
+            create_time = psutil.Process(proc.pid).create_time()
+        except (psutil.Error, psutil.NoSuchProcess):
+            create_time = None
+        self.registry.update(row["id"], {"managed_pid": proc.pid, "last_pid": proc.pid, "last_create_time": create_time, "last_error": ""})
         self._set_action(row, "start")
         self._mark_pending(row["id"], "start")
         time.sleep(0.5)
@@ -259,19 +275,40 @@ class Controller:
             return False, "processus inaccessible"
         if self._is_self_process(pid):
             return False, "processus protégé (Studio Control)"
-        if row.get("cwd") and cwd == row["cwd"]:
+        create_time = None
+        exe = None
+        try:
+            create_time = proc.create_time()
+            exe = proc.exe()
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.Error):
+            pass
+        if row.get("last_pid") and row.get("last_create_time") and pid == row.get("last_pid"):
+            if create_time and abs(float(create_time) - float(row["last_create_time"])) > 1.0:
+                return False, "PID réutilisé"
+        live_fp = fingerprint(cwd, cmdline, exe)
+        if row.get("identity_fingerprint") and live_fp == row["identity_fingerprint"]:
+            return True, "empreinte concordante"
+        if row.get("managed_pid") and pid == row.get("managed_pid"):
+            if row.get("last_create_time") and create_time and abs(float(create_time) - float(row["last_create_time"])) > 1.0:
+                return False, "PID réutilisé"
+            return True, "pid géré par Studio Control"
+        expected_cwd = row.get("cwd") or ""
+        if expected_cwd and cwd and os.path.realpath(cwd) == os.path.realpath(expected_cwd):
             return True, "répertoire concordant"
-        if row.get("last_seen_command") and normalize_cmdline(cmdline) == normalize_cmdline(shlex.split(row["last_seen_command"]) if row["last_seen_command"] else []):
-            return True, "commande concordante"
+        stored = row.get("last_seen_command") or ""
+        if stored and not looks_redacted(stored):
+            try:
+                if normalize_cmdline(cmdline) == normalize_cmdline(shlex.split(stored)):
+                    return True, "commande concordante"
+            except ValueError:
+                pass
         if row.get("start_command"):
             try:
                 expected = shlex.split(row["start_command"])
             except ValueError:
                 expected = []
-            if expected and cmdline and os.path.basename(expected[0]) == os.path.basename(cmdline[0]):
-                return True, "interpréteur concordant"
-        if username == os.environ.get("USER") and not (proc.exe() or "").startswith("/System"):
-            return True, "processus utilisateur"
+            if expected and cmdline and os.path.basename(expected[0]) == os.path.basename(cmdline[0]) and row.get("cwd") and cwd and os.path.realpath(cwd) == os.path.realpath(row["cwd"]):
+                return True, "interpréteur et répertoire concordants"
         return False, "identité non vérifiable"
 
     def _native_stop(self, row: dict, confirm: bool, raise_on_missing: bool = True) -> dict:
